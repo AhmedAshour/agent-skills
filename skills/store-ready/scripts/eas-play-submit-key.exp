@@ -1,0 +1,28 @@
+# Give EAS your Google Play service-account JSON for `eas submit`:
+#   expect eas-play-submit-key.exp /absolute/path/play-service-account.json
+# Run in a folder with app.json/eas.json/package.json (expo installed, git init done).
+# Delete any temporary copy of the JSON afterwards.
+
+if {[llength $argv] < 1} { puts stderr "usage: expect eas-play-submit-key.exp /absolute/path/key.json"; exit 1 }
+set keyPath [lindex $argv 0]
+set timeout 90
+log_user 1
+set p 0
+spawn npx -y eas-cli@latest credentials -p android
+expect -re "Exit"
+sleep 3
+send -- "\x1b\[B"; sleep 1.5
+send -- "\r"
+expect -re "Go back"
+sleep 3
+send -- "\r"
+expect {
+  -re "(?i)path to" { if {$p} { exp_continue }; set p 1; sleep 2.5; for {set i 0} {$i < 40} {incr i} { send -- "\x7f" }; sleep 0.5; send -- $keyPath; sleep 1; send -- "\r"; exp_continue }
+  -re "\\(Y/n\\)|\\(y/N\\)" { sleep 1; send -- "y"; sleep 1; send -- "\r"; exp_continue }
+  -re "Select a|Use arrow-keys" { sleep 2; send -- "\r"; exp_continue }
+  -re "Press any key" { send "\r" }
+  timeout {}
+}
+sleep 2
+send -- "\x03"
+expect eof

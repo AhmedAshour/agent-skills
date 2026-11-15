@@ -7,7 +7,8 @@ description: >-
   (App Privacy, Play app creation, App content, Data safety), Android signing, closed testing, and held
   releases. Use when someone says "put the app on the stores", "submit iOS and Android", "first store release",
   "prepare for review", "demo account for reviewers", "why was it rejected", or asks what's missing before review.
-  Listing text in many languages → store-listings skill. Screenshots → store-screenshots skill.
+  Also: EAS builds and credentials, letting a teammate build and sign through an Expo organization, subscriptions
+  and prices by API. Listing text in many languages → store-listings skill. Screenshots → store-screenshots skill.
 ---
 
 # Store-ready: one app, both stores, through review first time
@@ -61,12 +62,22 @@ Ship all of this **in the binary going to review**: OTA updates can't add native
 
 ## 3. Builds
 
-- **iOS**: archive + upload (Xcode, `eas build` + `eas submit`, or fastlane). Wait for the build's
-  `processingState: VALID` in ASC (`GET /v1/builds?filter[app]=<id>&sort=-uploadedDate&limit=5`).
-  Check the new screens are really in the binary (Expo: `strings <App>.app/main.jsbundle | grep -c "<new text>"`).
+- **iOS**: archive + upload (`eas build -p ios --profile production` + `eas submit -p ios`, Xcode, or fastlane).
+  Wait for the build's `processingState: VALID` in ASC (`GET /v1/builds?filter[app]=<id>&sort=-uploadedDate&limit=5`).
+- **Check the new screens are really in the binary.** The JavaScript goes into a local build near the end, so edits
+  made while it runs may or may not be in it. Expo: `strings <App>.app/main.jsbundle | grep -c "<new screen text>"`
+  for every new feature (EAS: download the build artifact first).
 - **Android**: a signed **.aab** with the app's **upload key** (`keytool -genkeypair -v -keystore upload.jks -alias upload
   -keyalg RSA -keysize 2048 -validity 10000`). Back the keystore + passwords up somewhere safe — losing it means a
   Play support ticket. Enroll in Play App Signing (default for new apps). Keep R8/ProGuard keep-rules for libs that need them.
+  EAS can create and keep the upload key for you (`eas credentials -p android`); download a backup anyway.
+- Local Android builds need `ANDROID_HOME` (usually `~/Library/Android/sdk` on a Mac) or Gradle fails with "SDK
+  location not found", and JDK 17. Run one Xcode/Gradle build at a time and keep 20+ GB of disk free.
+- **EAS credentials you already have** (a distribution certificate, an upload keystore): put them in
+  `credentials.json` and upload with `expect scripts/eas-upload-credentials.exp <ios|android> 3` (see section 8).
+- **Keys for `eas submit`**: `scripts/eas-asc-submit-key.exp` (your App Store Connect API key; answers **no** to
+  "Generate a new key", which would log in to the Apple ID and send a 2FA code) and
+  `scripts/eas-play-submit-key.exp /path/key.json` (the Play service account).
 
 ## 4. App Store Connect by API (`scripts/asc.mjs`)
 
@@ -93,12 +104,20 @@ node $S PATCH /v1/apps/<id> '{"data":{"type":"apps","id":"<id>","attributes":{"c
   `demoAccountName/Password`, `demoAccountRequired: true`, notes = numbered steps to the demo data + where Delete account
   is + any external services/hardware/regions the reviewer needs to know.
 - **Screenshots**: iPhone 6.9" (1320×2868) always; iPad 13" (2064×2752) when the app supports tablet → `store-screenshots`.
-- **App Privacy = web UI only.** No API; submitting without it fails `STATE_ERROR.APP_DATA_USAGES_REQUIRED`. Answer
-  for the whole app incl. SDKs (analytics, crash, ads). A typical sign-in app with a support form: Email Address +
-  Customer Support, App Functionality, linked to user, not tracking. Then **Publish**.
+- **iPad screenshots without an iPad layout to capture**: a phone screen placed on an iPad canvas risks a 2.3
+  rejection. Expo apps that also run on the web can use the real wide layout instead: `npx expo start --web`, then
+  take a 2752×2064 screenshot of it at 2× zoom with Playwright (sharp, 13" landscape). The same images work as Play
+  7"/10" tablet screenshots. Simpler: set `supportsTablet: false` if it isn't really an iPad app.
+- **App Privacy = web UI only.** No API key route; submitting without it fails `STATE_ERROR.APP_DATA_USAGES_REQUIRED`.
+  Answer for the whole app incl. SDKs (analytics, crash, ads). A typical sign-in app with a support form: Email
+  Address + Customer Support, App Functionality, linked to user, not tracking. Then **Publish**. To let a browser
+  agent fill it, run `scripts/asc-privacy.js` in the page (usage in its header): clicks on that form's own controls
+  often miss, its small helpers don't.
 - Attach build: `PATCH /v1/appStoreVersions/<v>/relationships/build`, then submit with the 3-step `reviewSubmissions`
   flow in [ios-submit.md](ios-submit.md) (the old `appStoreVersionSubmissions` CREATE returns 403).
-  **Run the "add item" step early**: its 409 lists everything still missing — a free checklist.
+  **Run the "add item" step early**: its 409 lists everything still missing — a free checklist. An empty submission
+  left over from a failed try can be reused: add the item, then PATCH `submitted: true`.
+- `asc-screenshots.mjs` (store-screenshots) has no `--help`: any run without `--dry-run` uploads.
 - A 401 after a long run = the 18-minute JWT expired; just rerun.
 
 ## 5. Google Play
@@ -106,19 +125,30 @@ node $S PATCH /v1/apps/<id> '{"data":{"type":"apps","id":"<id>","attributes":{"c
 - **New app = Play Console web UI first**: Create app (name ≤30, default language, App, Free, declarations). Then
   **App content**: privacy policy, App access (review login + steps), Ads, Content rating questionnaire, Target
   audience, News, Data safety, Government, Financial features, Health. **Store settings**: category, email, website.
-- **Data safety**: easiest via Data safety › *Export to CSV* → edit → *Import from CSV*. **Export once before
-  changing anything** so you have a way back. After import, re-check each page ("Can users log in with accounts
-  created outside the app?" is often left blank and blocks Next).
+- **Data safety**: easiest via Data safety › *Export to CSV* (≈780 rows; a chosen option = `true`) → edit → *Import
+  from CSV*. **Export once before changing anything** so you have a way back. After import, re-check each page ("Can
+  users log in with accounts created outside the app?" is often left blank and blocks Next). Confirm the second
+  "Import from CSV?" popup once (clicking again opens another). A browser agent whose upload tool sees no file picker
+  in that dialog: `python3 scripts/play-csv-inject.py data-safety.csv out.js`, run `out.js` in the page, then Import.
+  Click Next only after the page has settled; a click right after load is ignored.
+- The service account needs access to each new app (Play Console › Users and permissions) unless it has account-wide
+  rights.
 - **New personal developer accounts must run a closed test: 12+ testers opted in for 14 continuous days** before
   production access. Check the Dashboard on day one and start it immediately — it's the long pole.
-- On an app never published, API releases must be `status: draft` ("Only releases with status draft may be created on
-  draft app"); then press **Send changes for review** on Publishing overview.
+- Once the app exists in the Console, the **first .aab can go up by API** (`edits` → `upload/…/bundles?uploadType=media`
+  → `tracks/<track>` → commit), or with `eas submit -p android`. On an app never published, releases must be
+  `status: draft` ("Only releases with status draft may be created on draft app"); then press **Send changes for
+  review** on Publishing overview.
 - **Managed publishing can't be turned on before the first publish.** To hold the launch, send the first review through
   closed testing, not production.
 - Closed testing on a draft app: countries are "Synced with production", so set countries on the production track (it
-  stays empty). Needs a tester email list.
+  stays empty). Needs a tester email list. A draft app has no "Start rollout" button: save the release and use
+  Publishing overview › **Send changes for review**.
 - Sending from Publishing overview while another change is "in review" **cancels and restarts that review** — check first.
-- Play has **no discard for a saved, unsent change**: put the live value back and Save.
+- Play has **no discard for a saved, unsent change**: put the live value back and Save (never Send). A plain field
+  leaves Publishing overview once it equals the live value. Read the live value from the public store listing (the
+  Console only shows the draft). A re-imported Data safety form can stay listed as a change even when it equals live,
+  which is one more reason to export before the first import.
 - An API listing commit can wipe descriptions typed in the Console: keep Play text in the repo and push it with the
   images (`store-listings` skill).
 - Graphics: icon 512×512, feature graphic 1024×500, 2–8 phone screenshots (+7"/10" tablet if the app has tablet layouts).
@@ -137,12 +167,51 @@ node $S PATCH /v1/apps/<id> '{"data":{"type":"apps","id":"<id>","attributes":{"c
 | Sub review screenshot FAILED `IMAGE_INCORRECT_DIMENSIONS` | Not an exact App Store size | Use an iPhone capture at an exact size (1206×2622 or 1242×2688), re-upload, wait for `COMPLETE` |
 | `FIRST_SUBSCRIPTION_MUST_BE_SUBMITTED_ON_VERSION` | First IAP/sub can't go alone | Create the reviewSubmission by API, add each sub **and the group** via ASC web "Add for Review", then add the version item and submit (details in ios-submit.md) |
 | Play "Add a full description to save" | API listing commit wiped Console text | Push text from repo files together with images |
+| A teammate can't sign iOS builds (no "Certificates, Identifiers & Profiles" access, red ✗ in Xcode) | The Apple team is an **Individual** account: invited people get App Store Connect only | Can't be granted. Let them build through EAS in an Expo organization (section 8) |
 
 **Resubmit after a rejection (same build), by API:** PATCH the rejected `reviewSubmissionItems/<id>`
 `{"attributes":{"resolved":true}}`, then PATCH `reviewSubmissions/<id>` `{"attributes":{"submitted":true}}`.
 The rejection reason text is **not** in the API — read it in ASC web (App Review › submission).
 
-## 7. Submit and hand back
+## 7. Subscriptions and in-app purchases
+
+Creating products, every country's price in one call, and RevenueCat setup by API: [subscriptions-api.md](subscriptions-api.md).
+Submitting the first ones together with a version: [ios-submit.md](ios-submit.md). Paywall and purchase code: `app-payments`.
+
+## 8. A teammate who builds (Expo organization + EAS)
+
+With an **Individual** Apple developer account, invited people get App Store Connect but never signing. So teammates
+build in the cloud with EAS, which holds the certificates.
+
+1. **Organization:** personal Expo accounts can't have members. Create an organization on expo.dev and move the
+   project: Project › Settings › Transfer project (limited number of moves per project). Check first that no EAS
+   credentials or push keys would stay behind on the old account.
+2. **Invite** the teammate on the organization's Members page as **Developer** (builds, submits, updates; can't
+   download credentials).
+3. **iOS signing:** Apple allows only a few distribution certificates per team, so reuse one: its `.p12` + password
+   (from a backup, or `eas credentials` › credentials.json › Download on a project that has it). Make an App Store
+   profile for the bundle id with `POST /v1/profiles` (`profileType: IOS_APP_STORE`, relationships `bundleId` +
+   `certificates`; save `profileContent` base64-decoded as a `.mobileprovision`), write `credentials.json`
+   (Expo docs: "credentials.json"), then `expect scripts/eas-upload-credentials.exp ios 3`.
+4. **Android signing:** the app's upload keystore in the same `credentials.json`, then
+   `expect scripts/eas-upload-credentials.exp android 3` (Enter accepts the default name).
+5. **Store keys for `eas submit`:** `eas-asc-submit-key.exp` and `eas-play-submit-key.exp` (section 3).
+6. **Repo:** `owner` → the organization; `appVersionSource: "local"` with build numbers in app.json set to the last
+   uploaded ones (check ASC `/v1/builds` and Play `edits/<id>/bundles`: EAS's remote counter can be ahead of
+   app.json); remove `credentialsSource: local`; `submit.production.android` = internal track + draft. Write how to
+   build in the repo's README for the teammate, and give them access to the code repository.
+7. **Changing `owner` changes a fingerprint `runtimeVersion`**, and EAS then refuses updates from older commits
+   ("Owner … does not match"). To send an update to a build made before the move: in its exact commit, get the old
+   runtime (`npx expo-updates runtimeversion:resolve --platform <ios|android>`), then set `owner` to the organization
+   and `runtimeVersion` to that string, one platform per publish (see `app-updates`).
+
+eas-cli menus are driven with `expect`: wait for the whole menu (`Exit` / `Go back`), sleep 2–3 s, then send arrow
+keys 1.5 s apart (faster ones get lost). Match prompts with their colon (`"Key ID:"`) so the credential tables don't
+match first, answer each prompt once, and clear prefilled values with backspaces. Menus change between eas-cli
+versions: watch the output the first time. Run them in a temporary folder with app.json/eas.json/package.json +
+`npm i expo` + `git init`, not in your real checkout.
+
+## 9. Submit and hand back
 
 - iOS: build VALID → attached → review details + App Privacy → `reviewSubmissions` → `WAITING_FOR_REVIEW`.
   MANUAL release ⇒ after approval someone presses Release.
@@ -155,4 +224,9 @@ The rejection reason text is **not** in the API — read it in ASC web (App Revi
 |---|---|
 | Store text in every language (title, subtitle, keywords, descriptions, What's New), push to both stores | `store-listings` |
 | Capturing screens, rendering exact-size screenshots + feature graphic per language, uploading | `store-screenshots` |
+| iOS 27 App Store header + search results card | `store-creative-assets` |
+| Driving the simulator / emulator, demo-mode checks | `app-drive` |
+| Paywall, purchases, RevenueCat in the app | `app-payments` |
+| Updates after review (OTA), runtime versions | `app-updates` |
+| Crash and flow checks before submitting | `app-test` |
 | iOS submit / resubmit API details | [ios-submit.md](ios-submit.md) |

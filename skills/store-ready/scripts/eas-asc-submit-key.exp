@@ -1,0 +1,42 @@
+# Give EAS your App Store Connect API key for `eas submit`, without logging in to your Apple ID.
+#   set -a; . ~/.config/asc/config.env; set +a          # or export the variables yourself
+#   export APPLE_TEAM_ID=<TEAM_ID>                       # Apple Developer › Membership
+#   expect eas-asc-submit-key.exp
+# Needs ASC_PRIVATE_KEY_PATH, ASC_KEY_ID, ASC_ISSUER_ID, APPLE_TEAM_ID. Run in a folder with app.json/eas.json/package.json
+# (expo installed, git init done). Picks "App Store Connect: Manage your API Key" → "Use an existing API Key" (or
+# "Set up…" on a project with none yet). Answers "n" to "Generate a new key": yes = Apple ID login + 2FA code.
+# Menu order can change between eas-cli versions: watch the output and adjust the arrow-down counts.
+
+foreach v {ASC_PRIVATE_KEY_PATH ASC_KEY_ID ASC_ISSUER_ID APPLE_TEAM_ID} {
+  if {![info exists env($v)] || $env($v) eq ""} { puts stderr "Set $v first"; exit 1 }
+}
+set keyPath [string map [list "~" $env(HOME)] $env(ASC_PRIVATE_KEY_PATH)]
+set timeout 90
+log_user 1
+spawn npx -y eas-cli@latest credentials -p ios
+expect -re "log in to your Apple account" { send "n\r" }
+expect -re "Exit"
+sleep 3
+send -- "\x1b\[B"; sleep 1.5; send -- "\x1b\[B"; sleep 1.5
+send -- "\r"
+expect -re "Delete an API Key"
+expect -re "Go back"
+sleep 3
+send -- "\x1b\[B"; sleep 1.5; send -- "\x1b\[B"; sleep 1.5
+send -- "\r"
+set p 0; set k 0; set iss 0
+expect {
+  -re "Generate a new App Store Connect API Key" { sleep 1; send "n\r"; exp_continue }
+  -re "Path to App Store Connect API Key" { if {$p} { exp_continue }; set p 1; sleep 2.5; send -- "\x15"; for {set i 0} {$i < 30} {incr i} { send -- "\x7f" }; sleep 0.3; send -- "$keyPath\r"; exp_continue }
+  -re "Key ID:" { if {$k} { exp_continue }; set k 1; sleep 2; for {set i 0} {$i < 20} {incr i} { send -- "\x7f" }; sleep 0.5; send -- $env(ASC_KEY_ID); sleep 1; send -- "\r"; exp_continue }
+  -re "Issuer ID:" { if {$iss} { exp_continue }; set iss 1; sleep 2; for {set i 0} {$i < 50} {incr i} { send -- "\x7f" }; sleep 0.5; send -- $env(ASC_ISSUER_ID); sleep 1; send -- "\r"; exp_continue }
+  -re "Team ID:" { sleep 0.5; send -- "$env(APPLE_TEAM_ID)\r"; exp_continue }
+  -re "(?i)team type" { sleep 0.5; send -- "\r"; exp_continue }
+  -re "(?i)log in to your Apple" { send "n\r"; exp_continue }
+  -re "Press any key" { send "\r" }
+  -re "Exit" {}
+  timeout {}
+}
+sleep 2
+send -- "\x03"
+expect eof

@@ -6,3 +6,5 @@ examples/demo-app/mock/captures/
 examples/*/app_store/screenshot-tool/lift.js
 examples/*/app_store/screenshot-tool/lift-debug.jpg
 .impeccable/
+__pycache__/
+*.pyc

@@ -1,0 +1,68 @@
+<!doctype html>
+<!-- App Store product page header, 3840x1646. Rendered by store-screenshots/kit/render.mjs --target=creative.
+     Params (creative.json header[locale] + kit): ?l1 ?l2 ?lang ?dir   ?debug=1 shows the safe block + iPhone crop.
+     Per app, edit only the BRAND blocks: fonts in ./fonts, colours, the background shapes. -->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: 'Jakarta'; font-weight: 200 800; src: url(fonts/PlusJakartaSans.ttf); }
+  @font-face { font-family: 'Manrope'; font-weight: 200 800; src: url(fonts/Manrope.ttf); }
+  @font-face { font-family: 'Plex Arabic'; font-weight: 700; src: url(fonts/IBMPlexSansArabic-Bold.ttf); }
+
+  /* ── BRAND */
+  :root { --bg: #F3EFE6; --glow: #FFFFFF; --ink: #1B1D21; --accent: #C2502E; --dot: #E4DCCB; }
+
+  html, body { margin: 0; width: 3840px; height: 1646px; overflow: hidden; }
+  body { position: relative; font-family: var(--font);
+    background: radial-gradient(45% 70% at 50% 50%, var(--glow) 0%, transparent 75%), var(--bg); }
+  /* Atmosphere outside the safe block: a habit week drawn as dots, fading towards the edges. */
+  .dots { position: absolute; top: 0; bottom: 0; display: grid; grid-template-columns: repeat(7, 96px);
+    gap: 64px; align-content: center; }
+  .dots i { width: 96px; height: 96px; border-radius: 50%; border: 10px solid var(--dot); box-sizing: border-box; }
+  .dots i.on { background: var(--accent); border-color: var(--accent); opacity: .85; }
+  .dots.start { left: -60px; mask-image: linear-gradient(to right, transparent, #000 60%); }
+  .dots.end { right: -60px; mask-image: linear-gradient(to left, transparent, #000 60%); }
+  /* Safe block (Apple's template): 1646x661 at x 1097, y 493. All text lives here. */
+  #safe { position: absolute; left: 1097px; top: 493px; width: 1646px; height: 661px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+  h1 { margin: 0; font-weight: 800; color: var(--ink); line-height: 1.08; letter-spacing: -0.03em; }
+  h1 span { display: inline-block; width: max-content; white-space: nowrap; }  /* measure the text, not the box */
+  h1 .l2 { color: var(--accent); }
+  .debug #safe { outline: 6px dashed #2a7; }
+  .debug::after { content: ''; position: absolute; top: 0; bottom: 0; left: 670px; width: 2500px;
+    outline: 6px dashed #27a; pointer-events: none; }  /* roughly what an iPhone shows */
+</style>
+</head>
+<body>
+<div class="dots start"></div>
+<div class="dots end"></div>
+<div id="safe"><h1><span class="l1"></span><br><span class="l2"></span></h1></div>
+<script>
+  const q = new URLSearchParams(location.search), lang = q.get('lang') || 'en';
+  // ── BRAND: font per language
+  const FONT_FOR = (l) => (['ar', 'fa', 'ur'].includes(l) ? "'Plex Arabic'" : ['uk', 'ru', 'bg', 'sr'].includes(l) ? "'Manrope'" : "'Jakarta'");
+  document.documentElement.style.setProperty('--font', FONT_FOR(lang));
+  document.body.dir = q.get('dir') || 'ltr';
+  if (q.get('debug') === '1') document.body.classList.add('debug');
+  document.querySelector('.l1').textContent = q.get('l1') || '';
+  document.querySelector('.l2').textContent = q.get('l2') || '';
+
+  // Same pattern on both sides (mirrored), every third-ish dot "done".
+  const pattern = [1, 1, 0, 1, 1, 1, 0, 1, 0, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 1, 0, 1, 1];
+  for (const side of document.querySelectorAll('.dots')) {
+    pattern.forEach((on) => { const i = document.createElement('i'); if (on) i.className = 'on'; side.appendChild(i); });
+  }
+
+  // Biggest size where both lines fit the safe block.
+  function fit() {
+    const h1 = document.querySelector('h1'), spans = [...h1.querySelectorAll('span')];
+    let size = 300;
+    const tooBig = () => spans.some((s) => s.offsetWidth > 1566) || h1.offsetHeight > 640;
+    h1.style.fontSize = size + 'px';
+    while (tooBig() && size > 120) h1.style.fontSize = (size -= 4) + 'px';
+  }
+  fit();
+</script>
+</body>
+</html>

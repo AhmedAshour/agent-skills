@@ -1,0 +1,13 @@
+{
+  "searchScreen": "today",
+  "header": {
+    "en-US": { "l1": "Small habits.", "l2": "Every day." },
+    "de-DE": { "l1": "Kleine Schritte.", "l2": "Jeden Tag." },
+    "ar-SA": { "l1": "عادات صغيرة.", "l2": "كل يوم." }
+  },
+  "search": {
+    "en-US": { "l1": "Build habits", "l2": "that stick", "sub": "Check off today's habits and watch your streaks grow." },
+    "de-DE": { "l1": "Gewohnheiten,", "l2": "die bleiben", "sub": "Hake die Gewohnheiten von heute ab und sieh deine Serien wachsen." },
+    "ar-SA": { "l1": "عادات", "l2": "تدوم", "sub": "علّم على عادات اليوم وشاهد سلاسلك تكبر." }
+  }
+}
